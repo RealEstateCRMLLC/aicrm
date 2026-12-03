@@ -5,3 +5,15 @@
 *   **HyperNexus Mobile Port:** Develop a React Native bridging app allowing agents to issue voice commands ("HyperNexus, text all my Hot leads about the open house this weekend") directly from their car.
 *   **Blockchain Smart Contracts:** Integrate a module that takes the output of a Tier 2 negotiation draft and automatically proposes a Web3 Smart Contract for lease agreements or earnest money deposits.
 *   **Cross-Tenant Syndication:** Allow brokerages to form "data syndicates" where anonymized market trends are aggregated across tenants to provide elite-level, localized market analysis to the Agentic Content Creator.
+
+---
+
+## 2026-12-03 additions — grounded in the demo-rehearsal code deep-dive
+
+*   **Workflow Templates / "Speed-to-Lead in 60 seconds":** The trigger/action rows now support real relational workflows (verified end-to-end: inbound SMS -> task). Ship 5 canned templates the broker installs with one click (speed-to-lead, stale-listing rescue, post-showing follow-up, review request, past-client re-engage). The builder's mock parser becomes a template picker first, LLM second — instant value without keys.
+*   **Instant-Replay Timeline per contact:** Activities + communications + tasks already carry the full story; compose them into one replayable timeline UI ("what happened with this lead, in order, with the AI's decisions visible"). This is the "it's real" artifact buyers ask for — the data model already supports it, only presentation is missing.
+*   **Isolation as a product feature:** The tenant-pinning work (tokens authenticate AND pin, deny-because-scoped 403s, per-tenant rate budgets) is competitive-grade multi-tenancy. Turn it into a trust page + a live demo beat ("watch me try to read another brokerage's data — denied, by construction") — security theater in reverse: show the denial happening.
+*   **Voice showing-debrief:** Agents dictate post-showing notes in the car; the NL engine parses them keylessly (the rule-based parser proved deterministic commands work without any LLM key — the same trick extends to a constrained voice grammar) into tasks + stage moves + follow-ups. React-Native shell later; a phone browser PWA first.
+*   **Compensation-aware lead routing:** Leads carry budgetMin/budgetMax + stage; brokerages have agent profiles. Add an expected-commission score and route hot leads to the agent most likely to close (and least loaded). Turns the pipeline from a list into a queue with an opinion.
+*   **Explainable enrichment (compliance-grade "why"):** enrichedData is an untyped Json blob today; give it a schema (source, confidence, inferred-at) and surface "why do we think this?" hovers in the UI. In regulated real-estate conversations, provenance is a feature, not paperwork.
+*   **Post-demo quick wins (deliberately not built yet, sized small):** demo magic-link (read-only walkthrough for closing calls) · printable showing-sheet (the leave-behind pattern, per listing) · one-click "send this thread to my broker" escalation.
