@@ -1,12 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/db/prisma';
 import { triggerBackgroundEnrichment } from '@/lib/agents/enrichment';
+import { getSession } from '@/lib/auth/jwt';
 
-// MOCK: In a real app, tenantId is extracted securely from the user's auth token
-const MOCK_TENANT_ID = '00000000-0000-0000-0000-000000000000';
+// Tenant scoping comes from the authenticated session (resolved through the
+// session's brokerage -> tenant, same chain the HyperNexus engine uses). This
+// replaces the old MOCK_TENANT_ID constant: the mock gave every caller the same
+// zero-GUID tenant, so the UI and the NL engine disagreed on the same data
+// ("5 contacts" in a command vs 10 rows on screen — caught rehearsing the Dec-4
+// demo). Real isolation means the query tenant IS the session tenant.
+async function sessionTenantId(): Promise<string | null> {
+    const session = await getSession();
+    if (!session?.brokerageId) return null;
+    const b = await prisma.brokerage.findUnique({
+        where: { id: session.brokerageId },
+        select: { tenantId: true },
+    });
+    return b?.tenantId ?? null;
+}
 
 export async function GET(request: NextRequest) {
     try {
+        const tenantId = await sessionTenantId();
+        if (!tenantId) {
+            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
         const url = new URL(request.url);
         const stageFilter = url.searchParams.get('stage');
         const tagFilter = url.searchParams.get('tag');
@@ -14,7 +32,7 @@ export async function GET(request: NextRequest) {
         // Smart Filter Segment Logic
         const queryOptions: import("@prisma/client").Prisma.ContactFindManyArgs = {
             where: {
-                tenantId: MOCK_TENANT_ID // Strict data isolation
+                tenantId // Strict data isolation: the session's tenant only
             },
             include: {
                 tags: {
@@ -69,16 +87,13 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'First name is required' }, { status: 400 });
         }
 
-        // Ensure the mock tenant exists for demo purposes
-        await prisma.tenant.upsert({
-            where: { id: MOCK_TENANT_ID },
-            update: {},
-            create: {
-                id: MOCK_TENANT_ID,
-                name: 'Default Demo Tenant',
-                domain: 'demo.aicrm.local'
-            }
-        });
+        // Tenant comes from the authenticated session (see sessionTenantId).
+        // The old code upserted a hardcoded mock tenant here — every caller
+        // shared one zero-GUID tenant, which is the opposite of isolation.
+        const tenantId = await sessionTenantId();
+        if (!tenantId) {
+            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
 
         // Prepare the tag connections if any exist
         let tagConnections = {};
@@ -90,12 +105,12 @@ export async function POST(request: NextRequest) {
                         connectOrCreate: {
                             where: {
                                 tenantId_name: {
-                                    tenantId: MOCK_TENANT_ID,
+                                    tenantId,
                                     name: tagName
                                 }
                             },
                             create: {
-                                tenantId: MOCK_TENANT_ID,
+                                tenantId,
                                 name: tagName,
                                 color: '#3B82F6' // Default blue
                             }
@@ -107,7 +122,7 @@ export async function POST(request: NextRequest) {
 
         const newContact = await prisma.contact.create({
             data: {
-                tenantId: MOCK_TENANT_ID, // Strict data isolation
+                tenantId, // the session's tenant — strict isolation
                 firstName,
                 lastName,
                 email,
