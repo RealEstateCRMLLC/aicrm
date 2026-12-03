@@ -43,7 +43,6 @@ export async function POST(req: Request) {
           create: {
             type: mockParsedWorkflow.actionType,
             config: mockParsedWorkflow.actionConfig,
-            orderIndex: 0,
           },
         },
       },

@@ -14,8 +14,15 @@ export async function PATCH(
   const { id } = await params;
 
   try {
-    const existing = await prisma.workflow.findUnique({
-      where: { id, brokerageId: session.brokerageId },
+    // Tenant-scoped lookup (Workflows are tenant rows now; brokerageId left
+    // the model in the schema split).
+    const b = await prisma.brokerage.findUnique({
+      where: { id: session.brokerageId! },
+      select: { tenantId: true },
+    });
+    const existing = await prisma.workflow.findFirst({
+      where: { id, tenantId: b?.tenantId ?? '' },
+      include: { triggers: true },
     });
 
     if (!existing) {
@@ -31,27 +38,53 @@ export async function PATCH(
     const { name, description, triggerEvent, triggerCondition, actions, status } =
       body;
 
+    // Same wire format as create: trigger/condition/actions map onto the split
+    // relations (replace-children semantics on change).
     const workflow = await prisma.workflow.update({
       where: { id },
       data: {
         ...(name !== undefined && { name }),
         ...(description !== undefined && { description }),
-        ...(triggerEvent !== undefined && { triggerEvent }),
-        ...(triggerCondition !== undefined && {
-          triggerCondition: triggerCondition ? JSON.stringify(triggerCondition) : null,
+        ...(status !== undefined && { isActive: status === 'active' }),
+        ...((triggerEvent !== undefined || triggerCondition !== undefined) && {
+          triggers: {
+            deleteMany: {},
+            create: [
+              {
+                type:
+                  triggerEvent ?? existing.triggers[0]?.type ?? 'communication_received',
+                config:
+                  triggerCondition !== undefined
+                    ? triggerCondition ?? undefined
+                    : (existing.triggers[0]?.config as object | null) ?? undefined,
+              },
+            ],
+          },
         }),
-        ...(actions !== undefined && { actions: JSON.stringify(actions) }),
-        ...(status !== undefined && { status }),
+        ...(actions !== undefined && {
+          actions: {
+            deleteMany: {},
+            create: (actions || []).map(
+              (a: { type: string } & Record<string, unknown>) => {
+                const { type, ...config } = a;
+                return { type, config };
+              }
+            ),
+          },
+        }),
       },
+      include: { triggers: true, actions: true },
     });
 
     return NextResponse.json({
       workflow: {
         ...workflow,
-        triggerCondition: workflow.triggerCondition
-          ? JSON.parse(workflow.triggerCondition)
-          : null,
-        actions: JSON.parse(workflow.actions),
+        triggerEvent: workflow.triggers[0]?.type ?? null,
+        triggerCondition: workflow.triggers[0]?.config ?? null,
+        actions: workflow.actions.map((a) => ({
+          type: a.type,
+          ...((a.config as Record<string, unknown>) || {}),
+        })),
       },
     });
   } catch (error) {
@@ -75,8 +108,12 @@ export async function DELETE(
   const { id } = await params;
 
   try {
-    const existing = await prisma.workflow.findUnique({
-      where: { id, brokerageId: session.brokerageId },
+    const b = await prisma.brokerage.findUnique({
+      where: { id: session.brokerageId! },
+      select: { tenantId: true },
+    });
+    const existing = await prisma.workflow.findFirst({
+      where: { id, tenantId: b?.tenantId ?? '' },
     });
 
     if (!existing) {

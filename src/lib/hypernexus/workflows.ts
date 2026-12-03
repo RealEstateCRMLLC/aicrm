@@ -69,13 +69,15 @@ export interface WorkflowAction {
   propertyInfo?: string;
 }
 
+// The schema split triggers and actions into typed rows (WorkflowTrigger /
+// WorkflowAction with a Json config). The runtime action shape is FLAT, so a
+// row {type, config} flattens to {type, ...config} on the way out and packs
+// back on the way in (see the route writers).
 interface WorkflowRecord {
   id: string;
-  brokerageId: string;
   name: string;
-  triggerEvent: string;
-  triggerCondition: string | null;
-  actions: string;
+  triggers: { type: string; config: unknown }[];
+  actions: { type: string; config: unknown }[];
 }
 
 export interface WorkflowEventPayload {
@@ -272,22 +274,29 @@ async function executeAction(
 export async function triggerWorkflows(
   payload: WorkflowEventPayload
 ): Promise<{ triggered: number; results: string[] }> {
+  // Tenant scoping: payload carries a brokerage id; Workflows are tenant rows.
+  const b = await prisma.brokerage.findUnique({
+    where: { id: payload.brokerageId },
+    select: { tenantId: true },
+  });
   const workflows = (await prisma.workflow.findMany({
     where: {
-      brokerageId: payload.brokerageId,
-      status: 'active',
-      triggerEvent: payload.event,
+      tenantId: b?.tenantId ?? '',
+      isActive: true,
+      triggers: { some: { type: payload.event } },
     },
-  })) as WorkflowRecord[];
+    include: { triggers: true, actions: true },
+  })) as unknown as WorkflowRecord[];
 
   const results: string[] = [];
   let triggered = 0;
 
   for (const workflow of workflows) {
+    // The trigger's config IS the condition JSON (see the route writers).
     let condition: TriggerCondition | null = null;
     try {
-      condition = workflow.triggerCondition
-        ? (JSON.parse(workflow.triggerCondition) as TriggerCondition)
+      condition = workflow.triggers[0]?.config
+        ? (workflow.triggers[0].config as TriggerCondition)
         : null;
     } catch {
       condition = null;
@@ -295,12 +304,12 @@ export async function triggerWorkflows(
 
     if (!evaluateCondition(condition, payload)) continue;
 
-    let actions: WorkflowAction[] = [];
-    try {
-      actions = JSON.parse(workflow.actions) as WorkflowAction[];
-    } catch {
-      continue;
-    }
+    // Rows -> flat actions ({type, ...config}).
+    const actions: WorkflowAction[] = workflow.actions.map((a) => ({
+      type: (a as { type: WorkflowAction['type'] }).type,
+      ...((a.config as Record<string, unknown>) || {}),
+    })) as WorkflowAction[];
+    if (!actions.length) continue;
 
     const actionResults: string[] = [];
     for (const action of actions) {
@@ -314,17 +323,15 @@ export async function triggerWorkflows(
     }
 
     triggered++;
-    await prisma.workflow.update({
-      where: { id: workflow.id },
-      data: { runCount: { increment: 1 }, lastRunAt: new Date() },
-    });
+    // (runCount/lastRunAt left the Workflow model in the schema split — the
+    // execution history lives in HyperNexus memory below instead.)
 
     // Mirror the execution into HyperNexus persistent memory (best-effort)
     hypernexusMemoryAdd({
       namespace: 'aicrm',
       type: 'episodic',
       content: `Workflow "${workflow.name}" triggered by ${payload.event}: ${actionResults.join('; ')}`,
-      tags: ['workflow', workflow.triggerEvent],
+      tags: ['workflow', payload.event],
     }).catch(() => {
       /* HyperNexus offline — ignore */
     });

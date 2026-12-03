@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
     } catch {
       return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
     }
-    const { name, description, triggerEvent, triggerCondition, actions } = body;
+    const { name, description, triggerEvent, triggerCondition, actions, status } = body;
 
     if (!name || !triggerEvent || !actions) {
       return NextResponse.json(
@@ -55,27 +55,45 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Wire format stays {triggerEvent, triggerCondition, actions[]} for the
+    // frontend; storage uses the split relations — WorkflowTrigger.config holds
+    // the condition JSON, WorkflowAction rows hold the flat action fields
+    // ({type, ...fields} on the wire -> {type, config: fields} in the rows).
+    const b = await prisma.brokerage.findUnique({
+      where: { id: session.brokerageId! },
+      select: { tenantId: true },
+    });
     const workflow = await prisma.workflow.create({
       data: {
-        brokerageId: session.brokerageId!,
+        tenantId: b?.tenantId ?? '',
         name,
         description: description || null,
-        triggerEvent,
-        triggerCondition: triggerCondition
-          ? JSON.stringify(triggerCondition)
-          : null,
-        actions: JSON.stringify(actions),
+        isActive: status ? status === 'active' : true,
+        triggers: {
+          create: [{ type: triggerEvent, config: triggerCondition ?? undefined }],
+        },
+        actions: {
+          create: (actions || []).map(
+            (a: { type: string } & Record<string, unknown>) => {
+              const { type, ...config } = a;
+              return { type, config };
+            }
+          ),
+        },
       },
+      include: { triggers: true, actions: true },
     });
 
     return NextResponse.json(
       {
         workflow: {
           ...workflow,
-          triggerCondition: workflow.triggerCondition
-            ? JSON.parse(workflow.triggerCondition)
-            : null,
-          actions: JSON.parse(workflow.actions),
+          triggerEvent: workflow.triggers[0]?.type ?? triggerEvent,
+          triggerCondition: workflow.triggers[0]?.config ?? null,
+          actions: workflow.actions.map((a) => ({
+            type: a.type,
+            ...((a.config as Record<string, unknown>) || {}),
+          })),
         },
       },
       { status: 201 }
