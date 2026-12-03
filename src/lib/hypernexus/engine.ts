@@ -68,7 +68,7 @@ const updateLeadStage: ActionExecutor = async (ctx, params) => {
   const lead = await prisma.lead.findFirst({
     where: {
       id: leadId,
-      contact: { brokerageId: ctx.brokerageId },
+      contact: { tenantId: await tenantIdFor(ctx) },
     },
   });
 
@@ -120,7 +120,7 @@ const createTask: ActionExecutor = async (ctx, params) => {
 
 const listContacts: ActionExecutor = async (ctx) => {
   const contacts = await prisma.contact.findMany({
-    where: { brokerageId: ctx.brokerageId },
+    where: { tenantId: await tenantIdFor(ctx) },
     orderBy: { updatedAt: 'desc' },
     take: 20,
     select: {
@@ -129,7 +129,10 @@ const listContacts: ActionExecutor = async (ctx) => {
       lastName: true,
       email: true,
       phone: true,
-      isLead: true,
+      // isLead was removed from Contact when Lead became its own model; stage
+      // is the current lifecycle field (New Lead / Hot / Nurturing / Closed).
+      stage: true,
+      source: true,
     },
   });
 
@@ -140,12 +143,25 @@ const listContacts: ActionExecutor = async (ctx) => {
   };
 };
 
+// Contact became tenant-scoped in the current schema (Brokerage belongs to
+// Tenant), but the session only carries brokerageId — resolve the tenant once
+// per command. Found by the Dec-4 demo rehearsal: "summarize my brokerage"
+// 500'd on `Unknown argument 'brokerageId'` (same schema drift as seed.ts).
+const tenantIdFor = async (ctx: { brokerageId: string }): Promise<string> => {
+  const b = await prisma.brokerage.findUnique({
+    where: { id: ctx.brokerageId },
+    select: { tenantId: true },
+  });
+  return b?.tenantId ?? ctx.brokerageId;
+};
+
 const summarizeBrokerage: ActionExecutor = async (ctx) => {
+  const tenantId = await tenantIdFor(ctx);
   const [contactCount, leadCount, propertyCount, taskCount, hotLeads] =
     await Promise.all([
-      prisma.contact.count({ where: { brokerageId: ctx.brokerageId } }),
+      prisma.contact.count({ where: { tenantId } }),
       prisma.lead.count({
-        where: { contact: { brokerageId: ctx.brokerageId } },
+        where: { contact: { tenantId } },
       }),
       prisma.property.count({ where: { brokerageId: ctx.brokerageId } }),
       prisma.task.count({
@@ -153,7 +169,7 @@ const summarizeBrokerage: ActionExecutor = async (ctx) => {
       }),
       prisma.lead.count({
         where: {
-          contact: { brokerageId: ctx.brokerageId },
+          contact: { tenantId },
           status: 'hot',
         },
       }),
@@ -213,7 +229,7 @@ const getContact: ActionExecutor = async (ctx, params) => {
   }
 
   const contact = await prisma.contact.findFirst({
-    where: { id, brokerageId: ctx.brokerageId },
+    where: { id, tenantId: await tenantIdFor(ctx) },
     include: {
       lead: { include: { stage: true } },
       activities: { orderBy: { createdAt: 'desc' }, take: 5 },
@@ -273,7 +289,7 @@ const sendCommunication: ActionExecutor = async (ctx, params) => {
   }
 
   const contact = await prisma.contact.findFirst({
-    where: { id: contactId, brokerageId: ctx.brokerageId },
+    where: { id: contactId, tenantId: await tenantIdFor(ctx) },
   });
 
   if (!contact) {
