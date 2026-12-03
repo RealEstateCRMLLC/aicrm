@@ -32,7 +32,12 @@ export default function ContactsPage() {
   const [form, setForm] = useState({ firstName: '', lastName: '', email: '', phone: '' });
   const [creating, setCreating] = useState(false);
 
-  const { data, error, mutate } = useSWR<ContactRow[]>('/api/contacts', fetcher);
+  // API responds {contacts:[…]} (older builds sent a bare array) — normalize at
+  // the fetcher so useSWR cache + mutate always hold ContactRow[]. The shape
+  // mismatch crashed `data.filter` (caught by the Dec-4 demo rehearsal).
+  const { data, error, mutate } = useSWR<ContactRow[]>('/api/contacts', (url: string) =>
+    fetcher(url).then((d: unknown) => (Array.isArray(d) ? d : ((d as { contacts?: ContactRow[] })?.contacts ?? [])))
+  );
 
   const filtered = useMemo(() => {
     if (!data) return [];
@@ -63,9 +68,23 @@ export default function ContactsPage() {
     }
   }
 
-  function parseTags(tags: string | string[]): string[] {
-    if (Array.isArray(tags)) return tags;
-    try { return JSON.parse(tags); } catch { return tags ? [tags] : []; }
+  // Runtime tags vary in shape: plain strings, JSON-encoded strings, or objects —
+  // including join rows {contactId, tagId, tag: {name:…}}. Normalize to display
+  // names: object tags used to hit `key={t}` as "[object Object]" and render raw
+  // JSON blobs (caught by the Dec-4 demo rehearsal).
+  function parseTags(tags: unknown): string[] {
+    let v: unknown = tags;
+    if (typeof v === 'string') {
+      try { v = JSON.parse(v); } catch { v = v ? [v] : []; }
+    }
+    if (!Array.isArray(v)) return [];
+    return v
+      .map((t) => {
+        if (typeof t === 'string') return t;
+        const o = t as { name?: string; tag?: { name?: string } };
+        return o?.name ?? o?.tag?.name ?? JSON.stringify(t);
+      })
+      .filter(Boolean);
   }
 
   return (
