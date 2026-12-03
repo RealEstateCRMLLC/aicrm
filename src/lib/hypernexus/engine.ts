@@ -231,7 +231,9 @@ const getContact: ActionExecutor = async (ctx, params) => {
   const contact = await prisma.contact.findFirst({
     where: { id, tenantId: await tenantIdFor(ctx) },
     include: {
-      lead: { include: { stage: true } },
+      // Contact -> Lead is one-to-many since the Lead model split out (was the
+      // singular `lead` include — schema drift found by the Dec-4 rehearsal).
+      leads: { include: { stage: true } },
       activities: { orderBy: { createdAt: 'desc' }, take: 5 },
     },
   });
@@ -240,9 +242,10 @@ const getContact: ActionExecutor = async (ctx, params) => {
     return { success: false, message: `Contact "${id}" not found` };
   }
 
+  const firstLead = contact.leads?.[0];
   return {
     success: true,
-    message: `${contact.firstName} ${contact.lastName}${contact.lead ? ` — lead (${contact.lead.status})` : ''}`,
+    message: `${contact.firstName} ${contact.lastName}${firstLead ? ` — lead (${firstLead.status})` : ''}`,
     data: contact,
   };
 };

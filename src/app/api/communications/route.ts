@@ -31,9 +31,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Contact is tenant-scoped (brokerageId left the schema) — resolve the
+    // session's tenant through its brokerage and scope by that.
+    const b = await prisma.brokerage.findUnique({
+      where: { id: session.brokerageId! },
+      select: { tenantId: true },
+    });
     const contact = await prisma.contact.findFirst({
-      where: { id: contactId, brokerageId: session.brokerageId },
-      include: { lead: true },
+      where: { id: contactId, tenantId: b?.tenantId ?? '' },
+      include: { leads: true }, // Contact -> Lead is one-to-many since the split
     });
 
     if (!contact) {
@@ -56,7 +62,7 @@ export async function POST(request: NextRequest) {
       event: 'communication_received',
       brokerageId: session.brokerageId!,
       contactId,
-      leadId: contact.lead?.id,
+      leadId: contact.leads?.[0]?.id,
       data: { body, channel: channel || 'sms' },
     });
 

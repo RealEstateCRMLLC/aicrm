@@ -7,10 +7,12 @@ async function callLLM(prompt: string, system?: string): Promise<string | null> 
 }
 
 // ─── 2. Next Best Action ────────────────────────────────────────
-async function resolveTenantId(brokerageId        )                              {
+async function resolveTenantId(brokerageId: string) {
   const b = await prisma.brokerage.findUnique({ where: { id: brokerageId }, select: { tenantId: true } });
   return b?.tenantId;
-}export async function nextBestAction(brokerageId: string) {
+}
+
+export async function nextBestAction(brokerageId: string) {
   const tid = await resolveTenantId(brokerageId);
   const leads = await prisma.lead.findMany({
     where: {
@@ -146,6 +148,9 @@ export async function leadHealth(brokerageId: string) {
 
 // ─── 6. Property ↔ Lead Matching ────────────────────────────────
 export async function matchProperties(brokerageId: string) {
+  // resolve the tenant first — the query below filters leads through it
+  // (this function referenced a dangling `tid`, a half-finished refactor).
+  const tid = await resolveTenantId(brokerageId);
   const [leads, properties] = await Promise.all([
     prisma.lead.findMany({
       where: {
@@ -203,11 +208,13 @@ export async function generateCMA(propertyId: string) {
 export async function enrichLead(contactId: string) {
   const contact = await prisma.contact.findUnique({
     where: { id: contactId },
-    include: { lead: true },
+    include: { leads: true }, // Contact -> Lead is one-to-many since the split
   });
   if (!contact) return null;
 
-  const prompt = `Based on this partial lead profile, infer likely details and provide enrichment suggestions (budget range, likely property type, timeline, ideal next steps). Be honest that these are estimates.\n\n${JSON.stringify({ name: `${contact.firstName} ${contact.lastName}`, source: contact.source, city: contact.city, state: contact.state, notes: contact.notes, lead: contact.lead }, null, 2)}`;
+  // Payload tracks the current shape (contact lost city/state/notes when Lead
+  // split out; lead facts live on leads[] now).
+  const prompt = `Based on this partial lead profile, infer likely details and provide enrichment suggestions (budget range, likely property type, timeline, ideal next steps). Be honest that these are estimates.\n\n${JSON.stringify({ name: `${contact.firstName} ${contact.lastName}`, source: contact.source, stage: contact.stage, leads: contact.leads }, null, 2)}`;
 
   const enrichment = await callLLM(prompt);
   return { contactId, name: `${contact.firstName} ${contact.lastName}`, enrichment };

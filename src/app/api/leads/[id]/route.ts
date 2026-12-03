@@ -23,15 +23,21 @@ export async function PATCH(
     }
     const { status, stageId, pipelineId, score, notes } = body;
 
-    // Verify lead exists and belongs to user's brokerage
+    // Verify lead exists and belongs to the caller's tenant (session ->
+    // brokerage -> tenant; Contact dropped brokerageId in the schema split,
+    // which made this guard a type error and silently invalid include).
+    const b = await prisma.brokerage.findUnique({
+      where: { id: session.brokerageId! },
+      select: { tenantId: true },
+    });
     const lead = await prisma.lead.findUnique({
       where: { id },
       include: {
-        contact: { select: { brokerageId: true, id: true } },
+        contact: { select: { tenantId: true, id: true } },
       },
     });
 
-    if (!lead || lead.contact.brokerageId !== session.brokerageId) {
+    if (!lead || lead.contact.tenantId !== b?.tenantId) {
       return NextResponse.json({ error: 'Lead not found' }, { status: 404 });
     }
 

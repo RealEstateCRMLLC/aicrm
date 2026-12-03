@@ -103,10 +103,12 @@ export async function applyListingStatusChange(input: {
     },
   });
 
-  // 3) Re-map the linked lead's status for campaign routing.
+  // 3) Re-map the linked lead's status for campaign routing (Contact -> Lead
+  // is one-to-many now — take the primary lead).
   let leadId: string | undefined;
-  if (property.contact?.lead) {
-    leadId = property.contact.lead.id;
+  const primaryLead = property.contact?.leads?.[0];
+  if (primaryLead) {
+    leadId = primaryLead.id;
     const leadStatus = mapListingStatusToLeadStatus(normalized);
     await prisma.lead.update({
       where: { id: leadId },

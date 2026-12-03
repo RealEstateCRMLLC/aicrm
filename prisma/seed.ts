@@ -163,9 +163,9 @@ async function main() {
   ];
 
   for (const c of demoContacts) {
-    // Strip fields that don't exist on the Contact model (city/state/zip/address/isLead)
-    // Contact only has: id, tenantId, agentId, firstName, lastName, email, phone, stage, source, enrichedData
-    const { status, tags, city, state, zip, address, isLead, ...contactData } = c;
+    // Strip fields that don't exist on the Contact model (city/state);
+    // lead facts go to the leads[] relation now.
+    const { status, tags, city, state, ...contactData } = c;
     await prisma.contact.create({
       data: {
         ...contactData,

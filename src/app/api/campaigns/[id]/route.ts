@@ -2,6 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/db/prisma';
 import { getSession } from '@/lib/auth/jwt';
 
+// Campaign is tenant-scoped (brokerageId left the schema — drift found by the
+// Dec-4 demo rehearsal); resolve the session's tenant once per request.
+async function tenantFor(brokerageId?: string | null): Promise<string> {
+  if (!brokerageId) return '';
+  const b = await prisma.brokerage.findUnique({
+    where: { id: brokerageId },
+    select: { tenantId: true },
+  });
+  return b?.tenantId ?? '';
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -14,9 +25,9 @@ export async function GET(
   const { id } = await params;
 
   try {
-    const campaign = await prisma.campaign.findUnique({
-      where: { id, brokerageId: session.brokerageId },
-      include: { steps: { orderBy: { order: 'asc' } } },
+    const campaign = await prisma.campaign.findFirst({
+      where: { id, tenantId: await tenantFor(session.brokerageId) },
+      include: { steps: { orderBy: { orderIndex: 'asc' } } },
     });
 
     if (!campaign) {
@@ -45,8 +56,8 @@ export async function PATCH(
   const { id } = await params;
 
   try {
-    const existing = await prisma.campaign.findUnique({
-      where: { id, brokerageId: session.brokerageId },
+    const existing = await prisma.campaign.findFirst({
+      where: { id, tenantId: await tenantFor(session.brokerageId) },
     });
 
     if (!existing) {
@@ -74,7 +85,7 @@ export async function PATCH(
           endDate: endDate ? new Date(endDate) : null,
         }),
       },
-      include: { steps: { orderBy: { order: 'asc' } } },
+      include: { steps: { orderBy: { orderIndex: 'asc' } } },
     });
 
     return NextResponse.json({ campaign });
@@ -99,8 +110,8 @@ export async function DELETE(
   const { id } = await params;
 
   try {
-    const existing = await prisma.campaign.findUnique({
-      where: { id, brokerageId: session.brokerageId },
+    const existing = await prisma.campaign.findFirst({
+      where: { id, tenantId: await tenantFor(session.brokerageId) },
     });
 
     if (!existing) {
