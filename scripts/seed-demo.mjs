@@ -44,6 +44,7 @@ const JUNK_EMAILS = [
 	"t@t.com", "crud@aicrm.test.com", "crud2@aicrm.test.com",
 	"newcontact@test.com", "conc0@test.com", "conc1@test.com",
 	"conc2@test.com", "conc3@test.com", "conc4@test.com", "edge@test.com",
+	"g.patterson@example.com", "beat2.uicheck@example.com",  // 2026-12-03 rehearsal leftovers
 ];
 
 const j = (r) => r.json();
