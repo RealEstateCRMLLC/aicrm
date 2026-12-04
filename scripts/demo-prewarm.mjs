@@ -51,10 +51,10 @@ try {
   record("demo data reset", false, e.message);
 }
 
-// 3. warm the demo routes as the demo machine will be: AUTHENTICATED. (An
-// unauthenticated GET /contacts bounces through middleware to a 404 redirect
-// target — logged-in is the only state guests ever see, so that is the state
-// worth warming and measuring.)
+// 3. warm the demo routes as the demo machine will be: AUTHENTICATED. (Logged-out
+// visitors are redirected to the login page correctly since the middleware
+// basePath fix — guests log in first anyway, so logged-in is the state worth
+// warming and measuring.)
 for (const [name, path] of [["login page", "/login"], ["contacts page (authed)", "/contacts"], ["console (authed)", "/"]]) {
   try {
     const t0 = Date.now();

@@ -13,6 +13,11 @@ const JWT_SECRET = new TextEncoder().encode(
 
 const COOKIE_NAME = 'aicrm-session';
 
+// Next's basePath rewrites links/router but NOT absolute URLs built with
+// `new URL(...)` — the login redirect must carry the prefix itself (same class
+// as the fetch shim; found by the prewarm tool seeing 404s on logged-out pages).
+const BASE_PATH = '/aicrm';
+
 const PUBLIC_PATHS = [
   '/login',
   '/register',
@@ -52,7 +57,7 @@ export async function middleware(request: NextRequest) {
     if (pathname.startsWith('/api/')) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const loginUrl = new URL('/login', request.url);
+    const loginUrl = new URL(`${BASE_PATH}/login`, request.url);
     loginUrl.searchParams.set('redirect', pathname);
     return NextResponse.redirect(loginUrl);
   }
@@ -65,7 +70,7 @@ export async function middleware(request: NextRequest) {
     if (pathname.startsWith('/api/')) {
       return NextResponse.json({ error: 'Session expired' }, { status: 401 });
     }
-    const response = NextResponse.redirect(new URL('/login', request.url));
+    const response = NextResponse.redirect(new URL(`${BASE_PATH}/login`, request.url));
     response.cookies.delete(COOKIE_NAME);
     return response;
   }
